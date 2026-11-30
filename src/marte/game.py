@@ -23,6 +23,7 @@ class Game:
             self.screen = pg.display.set_mode((WIDTH, HEIGHT), pg.SCALED)
         except pg.error:
             self.screen = pg.display.set_mode((WIDTH, HEIGHT))
+        self.fullscreen = False
         pg.display.set_caption("Caçada em Marte")
         icon = pg.Surface((56, 56), pg.SRCALPHA)
         ship(icon, (28, 24), "player", scale=.85)
@@ -45,6 +46,10 @@ class Game:
         self.last_reward = 0
         self.pickup_label = ""
         self.pickup_notice = 0
+        self.story_scroll = 0
+        self.region_transition = 0.0
+        self.transition_surface = pg.Surface((WIDTH, HEIGHT))
+        self.conquest_surface = pg.Surface((WIDTH, HEIGHT), pg.SRCALPHA)
         self.choices = (("Iniciar missão", "play"), ("Hangar e tiros", "shop"),
                         ("Ranking local", "ranking"), ("História e controles", "story"),
                         ("Sair", "quit"))
@@ -70,6 +75,8 @@ class Game:
     def handle(self, event):
         if event.type == pg.QUIT:
             self.running = False
+        elif self.state == "story" and event.type == pg.MOUSEWHEEL:
+            self.story_scroll = max(0, min(520, self.story_scroll - event.y * 36))
         elif event.type == pg.WINDOWFOCUSLOST and self.state == "play":
             self.state = "pause"
         elif self.state == "name" and event.type == pg.TEXTINPUT:
@@ -165,6 +172,15 @@ class Game:
             self.state = "menu"
 
     def key(self, key):
+        if key == pg.K_F11:
+            self.fullscreen = not self.fullscreen
+            flags = pg.SCALED | (pg.FULLSCREEN if self.fullscreen else 0)
+            try:
+                self.screen = pg.display.set_mode((WIDTH, HEIGHT), flags)
+            except pg.error:
+                self.fullscreen = False
+                self.screen = pg.display.set_mode((WIDTH, HEIGHT))
+            return
         if self.state == "name":
             self.name_key(key)
         elif key == pg.K_m:
@@ -173,6 +189,8 @@ class Game:
             self.menu_key(key)
         elif self.state == "shop":
             self.shop_key(key)
+        elif self.state == "story" and key in (pg.K_UP, pg.K_DOWN, pg.K_PAGEUP, pg.K_PAGEDOWN):
+            self.story_scroll = max(0, min(520, self.story_scroll + (-48 if key in (pg.K_UP, pg.K_PAGEUP) else 48)))
         elif self.state in ("story", "ranking") and key in (pg.K_ESCAPE, pg.K_RETURN):
             self.state = "menu"
         elif self.state == "play" and key in (pg.K_ESCAPE, pg.K_p):
@@ -195,6 +213,7 @@ class Game:
             self.audio.set_track("menu")
         self.time += dt
         self.particles.update(dt)
+        self.region_transition = max(0, self.region_transition - dt)
         if self.state != "play":
             return
         self.pickup_notice = max(0, self.pickup_notice - dt)
@@ -204,9 +223,14 @@ class Game:
         self.audio.set_track(("canion", "calota")[self.mission.map_index])
         for kind, x, y in self.mission.events:
             self.audio.play(kind)
-            if kind in ("burst", "hurt", "spark", "super") or kind.startswith("pickup"):
-                count = {"burst": 22, "hurt": 16, "spark": 5, "super": 27}.get(kind, 18)
+            if kind == "map":
+                self.region_transition = 2.2
+            if kind in ("burst", "boss_burst", "hurt", "spark", "super") or kind.startswith("pickup"):
+                count = {"burst": 22, "boss_burst": 90, "hurt": 16, "spark": 5, "super": 27}.get(kind, 18)
                 self.particles.burst(x, y, ORANGE if kind in ("burst", "spark") else CYAN, count)
+                if kind == "boss_burst":
+                    self.particles.burst(x, y, RED, 55)
+                    self.particles.burst(x, y, CREAM, 30)
             if kind.startswith("pickup"):
                 pickup_kind = kind.partition("_")[2]
                 self.pickup_label = PICKUP_LABELS.get(pickup_kind, "Melhoria coletada")
@@ -241,9 +265,19 @@ class Game:
 
     def draw(self):
         in_mission = self.state in ("play", "pause", "victory", "defeat")
-        self.sky.draw(self.screen, self.time, not in_mission, self.mission.map_index if in_mission else 0)
+        region = self.mission.map_index if in_mission else 0
+        self.sky.draw(self.screen, self.time, not in_mission, region)
+        if in_mission and self.region_transition:
+            self.transition_surface.fill((0, 0, 0))
+            self.sky.draw(self.transition_surface, self.time, False, 1 - region)
+            self.transition_surface.set_alpha(round(150 * self.region_transition / 2.2))
+            self.screen.blit(self.transition_surface, (0, 0))
         if in_mission:
             self.draw_mission()
+            if self.mission.epilogue:
+                self.conquest_surface.fill((55, 17, 91, round(185 * (1 - self.mission.epilogue / 4.8))))
+                self.screen.blit(self.conquest_surface, (0, 0))
+                self.label("Marte foi conquistado!", 42, 500, 270, CREAM, True, True)
             if self.state != "play":
                 self.draw_overlay()
         else:
@@ -272,32 +306,56 @@ class Game:
 
     def draw_story(self):
         self.panel(pg.Rect(61, 62, 878, 523))
-        self.label("RELATÓRIO DE MISSÃO   /   2150", 17, 91, 87, ORANGE, True)
-        self.label("Defenda a colônia Ares", 46, 90, 113, CREAM, True)
-        lines = ("A primeira cidade humana de Marte perdeu contato com a Terra.",
-                 "Você pilota a última nave de defesa. Atravesse o cânion e a calota.",
-                 "Vença a Mandíbula Rubra e a Sentinela Boreal para salvar a colônia.")
-        for index, line in enumerate(lines):
-            self.label(line, 21, 92, 174 + 27 * index)
-        pg.draw.line(self.screen, (119, 76, 90), (92, 265), (908, 265))
-        self.label("CONTROLES", 17, 92, 285, ORANGE, True)
-        self.label("REGRAS", 17, 470, 285, ORANGE, True)
-        for index, (key, help_text) in enumerate((
-            ("A / D", "Mover (ou setas)"), ("ESPAÇO", "Segurar para atirar"),
-            ("X", "Super com 100% de carga"), ("P / ESC", "Pausar"), ("M", "Silenciar"),
-        )):
-            y = 321 + 34 * index
-            self.label(key, 18, 92, y, CYAN, True)
-            self.label(help_text, 18, 201, y)
-        for index, line in enumerate((
-            "Inimigos e asteroides dão pontos ao cair.",
-            "Abates em sequência elevam o combo até ×5.",
-            "Desvie dos tiros e colete as melhorias.",
-            "A cada 3 fugas, você perde uma vida.",
-            "Sem vidas, a missão termina em derrota.",
-        )):
-            self.label(line, 18, 470, 321 + 34 * index)
-        self.label("ESC ou ENTER   /   Voltar", 16, 93, 535, MUTED)
+        self.label("RELATÓRIO DE MISSÃO   /   2150", 17, 91, 82, ORANGE, True)
+        self.label("A última esperança", 38, 90, 105, CREAM, True)
+        viewport = pg.Rect(88, 158, 824, 382)
+        self.screen.set_clip(viewport)
+        y = viewport.top - self.story_scroll
+        paragraphs = (
+            "A humanidade está à beira do colapso. Os recursos naturais da Terra estão se esgotando, e a sobrevivência da civilização está ameaçada. Diante desse cenário, Marte surge como a última esperança para um novo começo.",
+            "Em busca de recursos e de um novo lar, expedições humanas são enviadas ao planeta vermelho. Porém, o que deveria ser uma missão de colonização se transforma em uma batalha pela sobrevivência.",
+            "Marte não está desabitado. O planeta é lar de formas de vida inteligentes, que enxergam a chegada dos humanos como uma invasão e estão dispostas a proteger seu território a qualquer custo.",
+            "Agora, para garantir o futuro da humanidade, será necessário enfrentar duas poderosas criaturas que defendem o planeta: Mandíbula Rubra e Sentinela Boreal.",
+            "Derrote os guardiões, conquiste Marte e garanta à humanidade uma nova chance de sobreviver. O destino da civilização está em suas mãos.",
+        )
+        font = self.font(19, False)
+        for paragraph in paragraphs:
+            words = paragraph.split()
+            line = ""
+            for word in words:
+                test = f"{line} {word}".strip()
+                if font.size(test)[0] > viewport.width - 30 and line:
+                    self.label(line, 19, viewport.x + 4, y)
+                    y += 28
+                    line = word
+                else:
+                    line = test
+            if line:
+                self.label(line, 19, viewport.x + 4, y)
+                y += 28
+            y += 15
+        y += 6
+        self.label("CONTROLES", 17, viewport.x + 4, y, ORANGE, True)
+        self.label("A / D ou setas", 18, viewport.x + 4, y + 30, CYAN, True)
+        self.label("Mover a nave", 18, viewport.x + 184, y + 30)
+        self.label("ESPAÇO", 18, viewport.x + 4, y + 58, CYAN, True)
+        self.label("Segurar para atirar", 18, viewport.x + 184, y + 58)
+        self.label("X", 18, viewport.x + 4, y + 86, CYAN, True)
+        self.label("Usar o super quando a barra estiver cheia", 18, viewport.x + 184, y + 86)
+        self.label("P / ESC", 18, viewport.x + 4, y + 114, CYAN, True)
+        self.label("Pausar a partida", 18, viewport.x + 184, y + 114)
+        self.label("M", 18, viewport.x + 4, y + 142, CYAN, True)
+        self.label("Silenciar ou reativar o áudio", 18, viewport.x + 184, y + 142)
+        # Include the controls block below the narrative in the scroll range.
+        content_height = y + 170 - (viewport.top - self.story_scroll)
+        max_scroll = max(0, content_height - viewport.h)
+        self.story_scroll = min(self.story_scroll, max_scroll)
+        self.screen.set_clip(None)
+        pg.draw.rect(self.screen, (80, 57, 78), (919, viewport.y, 4, viewport.h), border_radius=2)
+        scroll_thumb = max(40, round(viewport.h * viewport.h / max(viewport.h, content_height)))
+        thumb_y = viewport.y + round((viewport.h - scroll_thumb) * self.story_scroll / max(1, max_scroll))
+        pg.draw.rect(self.screen, CYAN, (919, thumb_y, 4, scroll_thumb), border_radius=2)
+        self.label("RODA DO MOUSE / ↑ ↓   Rolar     ESC / ENTER   Voltar", 15, 93, 550, MUTED)
 
     def draw_name(self):
         self.panel(pg.Rect(235, 181, 530, 276), ORANGE)

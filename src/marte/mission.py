@@ -42,15 +42,15 @@ class MapSpec:
 
 
 MAPS = (
-    MapSpec("Cânion Ares", "Mandíbula Rubra", 24, 4.2),
-    MapSpec("Calota Boreal", "Sentinela Boreal", 38, 3.3),
+    MapSpec("Cânion Ares", "Mandíbula Rubra", 32, 4.2),
+    MapSpec("Calota Boreal", "Sentinela Boreal", 50, 3.3),
 )
 WAVES = ("Ronda no cânion", "Bloqueio de Ares", "Travessia polar", "Cerco à calota")
 # Quantidade, intervalo de surgimento e velocidade inicial em pixels por segundo.
 PATTERNS = ((6, .82, 82), (8, .70, 103), (8, .67, 116), (10, .56, 136))
 SHIP_SIZES = {"player": (36, 30), "scout": (34, 26), "guard": (46, 30),
               "boss": (145, 60)}
-ENEMY_POINTS = {"scout": 100, "guard": 200, "boss": 1000}
+ENEMY_POINTS = {"scout": 70, "guard": 140, "boss": 800}
 
 
 def centered_rect(x, y, size):
@@ -144,6 +144,7 @@ class Mission:
         self.defeated_bosses = 0
         self.boss_deployed = False
         self.result = None
+        self.epilogue = 0.0
         self.breaches = 0
         self._kills = 0
         self._drop_index = 0
@@ -169,6 +170,12 @@ class Mission:
         """Move as entidades, resolve contatos e avança a fase quando acaba."""
         self.events.clear()
         if self.result:
+            return
+        if self.epilogue > 0:
+            self.epilogue = max(0, self.epilogue - dt)
+            self.player.y += (ARENA.bottom - 76 - self.player.y) * min(1, dt * 1.35)
+            if self.epilogue == 0:
+                self.result = "victory"
             return
         self._tick_timers(dt)
         self.player.x += direction * self.spec.speed * dt
@@ -254,19 +261,28 @@ class Mission:
     def _move_boss(self, enemy, dt):
         stage = self.map_index
         enemy.y = min(206, enemy.y + 118 * dt)
-        enemy.x = WIDTH / 2 + (278 + 46 * stage) * sin(enemy.clock * (.78 + stage * .24))
+        enemy.x = WIDTH / 2 + (278 + 46 * stage) * sin(enemy.clock * (1.02 + stage * .34))
         if enemy.y < 154 or self.banner > 0:
             return
         enemy.fire -= dt
         if enemy.fire > 0:
             return
         if stage == 0:
-            speeds, fall_speed, delay = (-125, 0, 125), 282, 1.26
+            enemy.phase += 1
+            if int(enemy.phase) % 2:
+                speeds, fall_speed, delay = (-205, -102, 0, 102, 205), 315, .94
+            else:
+                speeds, fall_speed, delay = (-150, 0, 150), 350, 1.02
         else:
-            # O Sentinela mira a região da nave e espalha um leque mais aberto.
+            # A Sentinela alterna leques largos com rajadas que acompanham o piloto.
             aim = max(-145, min(145, (self.player.x - enemy.x) * .44))
-            speeds = tuple(aim + offset for offset in (-176, -88, 0, 88, 176))
-            fall_speed, delay = 312, 1.05
+            enemy.phase += 1
+            if int(enemy.phase) % 2:
+                speeds = tuple(aim + offset for offset in (-210, -140, -70, 0, 70, 140, 210))
+                fall_speed, delay = 355, .78
+            else:
+                speeds = (aim - 48, aim, aim + 48)
+                fall_speed, delay = 405, .88
         for vx in speeds:
             self.lasers.append(Laser(enemy.x, enemy.rect.bottom + 10, fall_speed, True, vx))
         enemy.fire = delay
@@ -312,11 +328,12 @@ class Mission:
         self.events.append(("burst", target.x, target.y))
         if isinstance(target, Obstacle):
             self.obstacles.remove(target)
-            self.score += 30
+            self.score += 20
             self._charge(5)
             return
         self.enemies.remove(target)
         if target.kind == "boss":
+            self.events.append(("boss_burst", target.x, target.y))
             self.defeated_bosses += 1
             self.score += ENEMY_POINTS["boss"] * self.defeated_bosses
             self._charge(30)
@@ -373,7 +390,7 @@ class Mission:
                     if self.lives < self.max_lives:
                         self.lives += 1
                     else:
-                        self.score += 100
+                        self.score += 70
                 elif pickup.kind == "rapid":
                     self.weapon_time = 6
                 elif pickup.kind == "energy":
@@ -396,7 +413,8 @@ class Mission:
             return
         if self.boss_deployed:
             if self.map_index == len(MAPS) - 1:
-                self.result = "victory"
+                self.epilogue = 4.8
+                self.events.append(("conquest", self.player.x, self.player.y))
                 return
             self.lives = min(self.max_lives, self.lives + 1)
             self.wave += 1

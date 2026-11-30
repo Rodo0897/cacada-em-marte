@@ -17,6 +17,18 @@ Em 2150, a colônia Ares perde contato com a Terra enquanto uma frota alienígen
 O piloto atravessa o Cânion Ares e a Calota Boreal, com duas ondas e um chefe em cada mapa.  
 O desempenho rende pontos para o ranking local e créditos para desbloquear naves.
 
+## História
+
+A humanidade está à beira do colapso. Os recursos naturais da Terra estão se esgotando, e a sobrevivência da civilização está ameaçada. Diante desse cenário, Marte surge como a última esperança para um novo começo.
+
+Em busca de recursos e de um novo lar, expedições humanas são enviadas ao planeta vermelho. Porém, o que deveria ser uma missão de colonização se transforma em uma batalha pela sobrevivência.
+
+Marte não está desabitado. O planeta é lar de formas de vida inteligentes, que enxergam a chegada dos humanos como uma invasão e estão dispostas a proteger seu território a qualquer custo.
+
+Agora, para garantir o futuro da humanidade, será necessário enfrentar duas poderosas criaturas que defendem o planeta: **Mandíbula Rubra** e **Sentinela Boreal**.
+
+Derrote os guardiões, conquiste Marte e garanta à humanidade uma nova chance de sobreviver. O destino da civilização está em suas mãos.
+
 ## Capturas do jogo
 
 **Menu principal**
